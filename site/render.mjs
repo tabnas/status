@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Renders data/report.json into a static dashboard under _site/,
-// plus shields.io endpoint badges at _site/badges/<repo>.json.
+// plus SVG badges at _site/badges/<repo>-<kind>.svg and shields.io
+// endpoint badges at _site/badges/<repo>.json.
 // Zero dependencies.
 
 import { mkdir, writeFile, readFile, cp } from 'node:fs/promises'
@@ -212,7 +213,7 @@ ${rows}
 // --- self-hosted SVG badges (no third-party service like shields.io) -------
 const HEX = {
   brightgreen: '#3ba51a', green: '#3ba51a', yellow: '#c9a400', red: '#d33',
-  lightgrey: '#9f9f9f', blue: '#007ec6', go: '#00add8',
+  lightgrey: '#9f9f9f', blue: '#007ec6', go: '#00add8', crate: '#fe7d37',
 }
 // Flat badge, self-contained SVG. Width is estimated from text length.
 function badgeSvg(label, message, colorKey) {
@@ -262,6 +263,8 @@ for (const r of report.repos) {
   }
   // go version
   if (r.go_version) await put(`${r.repo}-go`, badgeSvg('go', `v${r.go_version}`, 'go'))
+  // crate version, for a repo whose rs/Cargo.toml names a published crate
+  if (r.crate_version) await put(`${r.repo}-crate`, badgeSvg('crates.io', `v${r.crate_version}`, 'crate'))
   // org-standard compliance score + legacy JSON endpoint
   if (r.score && r.score.known) {
     await put(`${r.repo}-standard`, badgeSvg('tabnas standard', `${r.score.pass}/${r.score.known}`, scoreColor(r)))
