@@ -153,6 +153,36 @@ async function npmVersion(name) {
   }
 }
 
+// The crate the repo's `rs/Cargo.toml` names, if it has one.
+async function crateName(repo, branch) {
+  const text = await fileText(repo, 'rs/Cargo.toml', branch)
+  const pkg = text && text.split(/^\[/m).find((s) => s.startsWith('package]'))
+  const name = pkg && pkg.match(/^name\s*=\s*"([^"]+)"/m)
+  return name ? name[1] : null
+}
+
+// The crate's latest version, from the crates.io sparse index, the file
+// cargo reads: one JSON line per published version. Yanked versions and
+// pre-releases are skipped.
+async function crateVersion(name) {
+  const n = name.toLowerCase()
+  const dir = n.length < 3 ? `${n.length}` : n.length === 3 ? `3/${n[0]}` : `${n.slice(0, 2)}/${n.slice(2, 4)}`
+  try {
+    const res = await fetch(`https://index.crates.io/${dir}/${n}`)
+    if (!res.ok) return null
+    const versions = (await res.text())
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((v) => !v.yanked && /^\d+\.\d+\.\d+$/.test(v.vers))
+      .map((v) => v.vers)
+      .sort(cmpSemver)
+    return versions.at(-1) || null
+  } catch {
+    return null
+  }
+}
+
 function cmpSemver(a, b) {
   const pa = a.replace(/^v/, '').split('.').map(Number)
   const pb = b.replace(/^v/, '').split('.').map(Number)
@@ -247,15 +277,17 @@ async function inspectRepo(r) {
   const paths = await tree(repo, branch)
   const has = (p) => paths.includes(p)
 
-  const [run, tag, npm, prot, wf, openPRs, ax] = await Promise.all([
+  const [run, tag, npm, crate, prot, wf, openPRs, ax] = await Promise.all([
     latestRun(repo, branch),
     goTag(repo),
     INFRA.has(repo) ? null : npmVersion(repo),
+    INFRA.has(repo) || !has('rs/Cargo.toml') ? null : crateName(repo, branch),
     protection(repo, branch),
     inspectWorkflows(repo, branch, paths),
     openPullCount(repo),
     inspectAX(repo, branch, paths, has),
   ])
+  const crate_version = crate ? await crateVersion(crate) : null
 
   const open_prs = openPRs
   const open_issues = Math.max(0, (r.open_issues_count ?? 0) - open_prs)
@@ -314,6 +346,8 @@ async function inspectRepo(r) {
     npm_version: npm && npm.version,
     npm_published_at: (npm && npm.published_at) || null,
     go_version: tag,
+    crate,
+    crate_version,
     version_drift: npm && npm.version && tag ? npm.version !== tag : null,
     protection: prot,
     workflow_count: wf.workflows,
